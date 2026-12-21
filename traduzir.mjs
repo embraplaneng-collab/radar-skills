@@ -32,11 +32,14 @@ const SISTEMA =
   'Escreva como um brasileiro escreveria: natural, direto, sem traduzir ao pé da letra. ' +
   'Mantenha em inglês nomes de produtos, empresas, bibliotecas, comandos e termos técnicos de uso comum no Brasil (Claude, Claude Code, skill, MCP, API, prompt, framework etc.). ' +
   'Traduza "agent" como "agente" ("AI agents" = "agentes de IA"), menos quando fizer parte de um nome próprio. ' +
-  'Preserve emojis, números e links. Se a descrição já estiver em português, devolva como está; se estiver em outra língua, traduza para o português. ' +
+  'Preserve emojis, números e links. Se a descrição já estiver em português, devolva como está; se estiver em outra língua (inclusive chinês, japonês ou coreano), traduza tudo para o português. ' +
   'Não acrescente nada que não esteja no original. Devolva uma tradução para cada item, com o mesmo número i.';
 
 // resposta recusada vai para outro modelo; o Haiku não aceita essa opção (o lote recusado fica para a próxima coleta)
 const RESERVA = MODELO.includes('haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
+
+// resposta que voltou ainda em chinês/japonês/coreano (mais de 20% do texto): não guarda, vai de novo na próxima coleta
+const semTraduzir = (t) => (t.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length > t.length * 0.2;
 
 const tokens = { entrada: 0, saida: 0 };
 
@@ -56,7 +59,7 @@ async function traduzirLote(client, textos) {
   tokens.entrada += r.usage?.input_tokens || 0;
   tokens.saida += r.usage?.output_tokens || 0;
   const out = {};
-  for (const { i, pt } of JSON.parse(texto).t) if (textos[i] != null && pt && pt.trim()) out[textos[i]] = pt.trim();
+  for (const { i, pt } of JSON.parse(texto).t) if (textos[i] != null && pt && pt.trim() && !semTraduzir(pt)) out[textos[i]] = pt.trim();
   return out;
 }
 

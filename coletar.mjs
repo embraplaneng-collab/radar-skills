@@ -44,6 +44,7 @@ const CATEGORIAS = [
   ['Coleções', /\b(awesome|collection|curated|list|marketplace|library|hub|registry|directory)\b/i],
 ];
 
+let LOGS = 0;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 async function gh(caminho, aceitar = 'application/vnd.github+json') {
   for (let t = 0; t < 4; t++) {
@@ -51,6 +52,7 @@ async function gh(caminho, aceitar = 'application/vnd.github+json') {
       headers: { Accept: aceitar, 'User-Agent': 'radar-skills', ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}) },
     });
     if (r.ok) return r.json();
+    if (LOGS++ < 8) console.log(`aviso: ${r.status} em ${caminho.slice(0, 90)}: ${(await r.clone().text()).slice(0, 160)}`);
     const limite = r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after');
     if (r.status === 403 && !limite) return null; // proibido (não é limite): segue sem esse dado
     if (r.status === 403 || r.status === 429) {

@@ -6,6 +6,9 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const MODELO = process.env.MODELO_TRADUCAO || 'claude-opus-5-5';
 const LOTE = 60; // descrições por chamada
+const LOTES_MAX = Number(process.env.LOTES_MAX || 0); // teste barato: traduz só os primeiros N lotes (0 = todos)
+const PARALELO = 6; // chamadas ao mesmo tempo
+const MINUTOS_MAX = Number(process.env.MINUTOS_TRADUCAO || 30); // depois disso não começa lote novo; o resto fica para a próxima coleta
 
 const ESQUEMA = {
   type: 'object',
@@ -31,6 +34,8 @@ const SISTEMA =
   'Preserve emojis, números e links. Se a descrição já estiver em português, devolva como está; se estiver em outra língua, traduza para o português. ' +
   'Não acrescente nada que não esteja no original. Devolva uma tradução para cada item, com o mesmo número i.';
 
+const tokens = { entrada: 0, saida: 0 };
+
 async function traduzirLote(client, textos) {
   const entrada = textos.map((t, i) => ({ i, texto: t }));
   const r = await client.beta.messages.create({
@@ -45,6 +50,8 @@ async function traduzirLote(client, textos) {
   if (r.stop_reason === 'refusal') throw new Error('recusado: ' + (r.stop_details?.category || ''));
   if (r.stop_reason === 'max_tokens') throw new Error('resposta cortada (max_tokens)');
   const texto = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  tokens.entrada += r.usage?.input_tokens || 0;
+  tokens.saida += r.usage?.output_tokens || 0;
   const out = {};
   for (const { i, pt } of JSON.parse(texto).t) if (textos[i] != null && pt && pt.trim()) out[textos[i]] = pt.trim();
   return out;
@@ -59,18 +66,28 @@ export async function traduzir(itens, arquivoCache) {
     console.log(`tradução pulada (sem ANTHROPIC_API_KEY): ${faltam.length} descrições sem tradução`);
   } else if (faltam.length) {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
-    const client = new Anthropic();
-    for (let k = 0; k < faltam.length; k += LOTE) {
-      const lote = faltam.slice(k, k + LOTE);
-      try {
-        const r = await traduzirLote(client, lote);
-        Object.assign(cache, r);
-        novas += Object.keys(r).length;
-      } catch (e) {
-        console.log(`tradução: lote ${k / LOTE + 1} falhou (${e.message}); fica para a próxima coleta`);
+    const client = new Anthropic({ timeout: 180000, maxRetries: 1 }); // 3 min por chamada: lote travado aparece no log em vez de segurar a execução
+    const limite = Date.now() + MINUTOS_MAX * 60000;
+    const lotes = [];
+    for (let k = 0; k < faltam.length; k += LOTE) lotes.push(faltam.slice(k, k + LOTE));
+    if (LOTES_MAX) lotes.length = Math.min(lotes.length, LOTES_MAX);
+    let prox = 0;
+    const trabalhar = async () => {
+      while (prox < lotes.length && Date.now() < limite) {
+        const n = prox++;
+        try {
+          const r = await traduzirLote(client, lotes[n]);
+          Object.assign(cache, r);
+          novas += Object.keys(r).length;
+          writeFileSync(arquivoCache, JSON.stringify(cache)); // salva a cada lote: se a execução cair, o que já foi pago não se perde
+          console.log(`tradução: lote ${n + 1} de ${lotes.length} ok`);
+        } catch (e) {
+          console.log(`tradução: lote ${n + 1} falhou (${e.message}); fica para a próxima coleta`);
+        }
       }
-    }
-    console.log(`tradução: ${novas} de ${faltam.length} descrições novas traduzidas (${MODELO})`);
+    };
+    await Promise.all(Array.from({ length: PARALELO }, trabalhar));
+    console.log(`tradução: ${novas} de ${faltam.length} descrições novas traduzidas (${MODELO}); tokens: ${tokens.entrada} de entrada, ${tokens.saida} de saída`);
   }
   // só guarda o que ainda está no radar
   const usado = {};

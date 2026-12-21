@@ -3,7 +3,11 @@ name: Coletar skills
 on:
   schedule:
     - cron: '7 10 * * 1' # toda segunda, 7h07 de Brasília (10h07 UTC)
-  workflow_dispatch: {} # botão "Run workflow" para rodar na hora
+  workflow_dispatch: # botão "Run workflow" para rodar na hora
+    inputs:
+      lotes:
+        description: 'Limite de lotes de tradução, 60 descrições cada (0 = todos)'
+        default: '0'
 
 permissions:
   contents: write
@@ -11,7 +15,7 @@ permissions:
 jobs:
   coletar:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,8 +27,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LOTES_MAX: ${{ inputs.lotes }}
         run: node coletar.mjs
       - name: Gravar no repositório
+        if: always() # mesmo se a coleta cair, guarda as traduções já feitas
         run: |
           git config user.name "radar-skills"
           git config user.email "radar-skills@users.noreply.github.com"

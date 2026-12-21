@@ -1,10 +1,11 @@
 // Radar de Skills do Claude: coleta semanal no GitHub (roda no GitHub Actions, toda segunda 7h de Brasília).
 // Saída: dados/skills.json (lido pelo painel) e dados/historico/AAAA-MM-DD.json (estrelas por repositório, para o ganho da semana).
-// Sem dependências: Node 20+ com fetch. Token em GITHUB_TOKEN (no Actions já vem pronto).
+// Node 20+ com fetch. Token em GITHUB_TOKEN (no Actions já vem pronto). Tradução das descrições: traduzir.mjs (Claude API, ANTHROPIC_API_KEY).
 // Rodar local: GITHUB_TOKEN=$(gh auth token) NODE_USE_ENV_PROXY=1 node coletar.mjs
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { traduzir } from './traduzir.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const DADOS = process.env.SAIDA || join(AQUI, 'dados');
@@ -154,6 +155,8 @@ async function main() {
       criado: x.created_at.slice(0, 10), atualizado: x.pushed_at.slice(0, 10), ganho_semana: ganho, nota: Math.round(nota * 100) / 10,
     };
   }).sort((a, b) => (b.ganho_semana ?? -1) - (a.ganho_semana ?? -1) || b.estrelas - a.estrelas);
+
+  await traduzir(saida, join(DADOS, 'traducoes.json'));
 
   const foto = {};
   saida.forEach((s) => (foto[s.nome.toLowerCase()] = s.estrelas));

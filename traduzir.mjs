@@ -4,7 +4,7 @@
 // Chave em ANTHROPIC_API_KEY (secret do repositório). Sem a chave, a tradução é pulada e o painel mostra o original.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
-const MODELO = process.env.MODELO_TRADUCAO || 'claude-opus-5-5';
+const MODELO = process.env.MODELO_TRADUCAO || 'claude-haiku-5-5';
 const LOTE = 60; // descrições por chamada
 const LOTES_MAX = Number(process.env.LOTES_MAX || 0); // teste barato: traduz só os primeiros N lotes (0 = todos)
 const PARALELO = 6; // chamadas ao mesmo tempo
@@ -30,9 +30,13 @@ const ESQUEMA = {
 const SISTEMA =
   'Você traduz descrições curtas de repositórios do GitHub (skills e ferramentas para o Claude e outros agentes de IA) para o português do Brasil. ' +
   'Escreva como um brasileiro escreveria: natural, direto, sem traduzir ao pé da letra. ' +
-  'Mantenha em inglês nomes de produtos, empresas, bibliotecas, comandos e termos técnicos de uso comum no Brasil (Claude, Claude Code, skill, MCP, API, prompt, agent, framework etc.). ' +
+  'Mantenha em inglês nomes de produtos, empresas, bibliotecas, comandos e termos técnicos de uso comum no Brasil (Claude, Claude Code, skill, MCP, API, prompt, framework etc.). ' +
+  'Traduza "agent" como "agente" ("AI agents" = "agentes de IA"), menos quando fizer parte de um nome próprio. ' +
   'Preserve emojis, números e links. Se a descrição já estiver em português, devolva como está; se estiver em outra língua, traduza para o português. ' +
   'Não acrescente nada que não esteja no original. Devolva uma tradução para cada item, com o mesmo número i.';
+
+// resposta recusada vai para outro modelo; o Haiku não aceita essa opção (o lote recusado fica para a próxima coleta)
+const RESERVA = MODELO.includes('haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
 
 const tokens = { entrada: 0, saida: 0 };
 
@@ -41,8 +45,7 @@ async function traduzirLote(client, textos) {
   const r = await client.beta.messages.create({
     model: MODELO,
     max_tokens: 16000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    ...RESERVA,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },
     system: SISTEMA,
     messages: [{ role: 'user', content: JSON.stringify(entrada) }],

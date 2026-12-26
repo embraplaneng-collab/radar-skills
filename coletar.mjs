@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { traduzir } from './traduzir.mjs';
+import { sugerir } from './sugerir.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const DADOS = process.env.SAIDA || join(AQUI, 'dados');
@@ -157,6 +158,7 @@ async function main() {
   }).sort((a, b) => (b.ganho_semana ?? -1) - (a.ganho_semana ?? -1) || b.estrelas - a.estrelas);
 
   await traduzir(saida, join(DADOS, 'traducoes.json'));
+  await sugerir(saida, join(DADOS, 'sugestoes.json')); // sem SUGESTOES_MAX só aplica as que já existem, sem custo
 
   const foto = {};
   saida.forEach((s) => (foto[s.nome.toLowerCase()] = s.estrelas));
